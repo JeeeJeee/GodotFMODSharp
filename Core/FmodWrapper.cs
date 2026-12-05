@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using System.Runtime.InteropServices;
 using FMOD.Studio;
 using FMOD;
 using Godot;
@@ -242,6 +243,8 @@ namespace GodotFMODSharp
             return newBank;
         }
 
+        public void FlushCommands() => _handle.flushCommands();
+
         public Bank[] GetBanks()
         {
             return FmodCache.GetLoadedBanks();
@@ -312,6 +315,11 @@ namespace GodotFMODSharp
             };
 
             FmodServer.Listeners.Add(listener);
+        }
+
+        public void RemoveListener(Node node)
+        {
+            FmodServer.Listeners.RemoveAll(listener => listener.Node == node);
         }
         
         public void SetParameterByName(string paramName, float value)
@@ -618,6 +626,21 @@ namespace GodotFMODSharp
             return volume;
         }
 
+        public void SetParameterByName(string name, float value, bool ignoreSeekSpeed = false)
+        {
+            var result = _handle.setParameterByName(name, value, ignoreSeekSpeed);
+            if (result != RESULT.OK)
+            {
+                GD.PrintErr("FMOD: Failed to set parameter '" + name + "' on event instance: " + result);
+            }
+        }
+
+        public bool GetParameterByName(string name, out float value)
+        {
+            var result = _handle.getParameterByName(name, out value, out _);
+            return result == RESULT.OK;
+        }
+
         public void Set3DAttributes(ref Fmod3DAttributes attributes)
         {
             _handle.set3DAttributes(attributes.ToFmodAttributes());
@@ -669,6 +692,75 @@ namespace GodotFMODSharp
         {
             var result = _handle.getDescription(out FMOD.Studio.EventDescription description);
             return result == RESULT.OK ? new EventDescription(ref description) : null;
+        }
+
+        // Keeps the native delegate alive for the lifetime of this instance; FMOD only holds an unmanaged function pointer to it.
+        private EVENT_CALLBACK _eventCallback;
+
+        public event Action<Godot.Collections.Dictionary> TimelineBeat;
+        public event Action<Godot.Collections.Dictionary> TimelineMarker;
+        public event Action Started;
+        public event Action Restarted;
+        public event Action Stopped;
+        public event Action StartFailed;
+
+        /// <summary>
+        /// Registers the native FMOD callback used to surface TimelineBeat/TimelineMarker/Started/Restarted/Stopped/StartFailed.
+        /// Mirrors FmodEventEmitter::_load_event in utopia-rise/fmod-gdextension, which only wires this up for the emitter's
+        /// persistent event instance (not one-shots).
+        /// </summary>
+        public void EnableCallbacks()
+        {
+            _eventCallback = HandleEventCallback;
+            const EVENT_CALLBACK_TYPE mask = EVENT_CALLBACK_TYPE.TIMELINE_BEAT | EVENT_CALLBACK_TYPE.TIMELINE_MARKER |
+                                              EVENT_CALLBACK_TYPE.STARTED | EVENT_CALLBACK_TYPE.RESTARTED |
+                                              EVENT_CALLBACK_TYPE.STOPPED | EVENT_CALLBACK_TYPE.START_FAILED;
+            var result = _handle.setCallback(_eventCallback, mask);
+            if (result != RESULT.OK)
+            {
+                GD.PrintErr("FMOD: Failed to set event callback: " + result);
+            }
+        }
+
+        private RESULT HandleEventCallback(EVENT_CALLBACK_TYPE type, IntPtr eventInstance, IntPtr parameters)
+        {
+            switch (type)
+            {
+                case EVENT_CALLBACK_TYPE.TIMELINE_BEAT:
+                    var beat = Marshal.PtrToStructure<TIMELINE_BEAT_PROPERTIES>(parameters);
+                    TimelineBeat?.Invoke(new Godot.Collections.Dictionary
+                    {
+                        { "bar", beat.bar },
+                        { "beat", beat.beat },
+                        { "position", beat.position },
+                        { "tempo", beat.tempo },
+                        { "time_signature_upper", beat.timesignatureupper },
+                        { "time_signature_lower", beat.timesignaturelower },
+                    });
+                    break;
+                case EVENT_CALLBACK_TYPE.TIMELINE_MARKER:
+                    var marker = Marshal.PtrToStructure<TIMELINE_MARKER_PROPERTIES>(parameters);
+                    TimelineMarker?.Invoke(new Godot.Collections.Dictionary
+                    {
+                        { "name", (string)marker.name },
+                        { "position", marker.position },
+                    });
+                    break;
+                case EVENT_CALLBACK_TYPE.STARTED:
+                    Started?.Invoke();
+                    break;
+                case EVENT_CALLBACK_TYPE.RESTARTED:
+                    Restarted?.Invoke();
+                    break;
+                case EVENT_CALLBACK_TYPE.STOPPED:
+                    Stopped?.Invoke();
+                    break;
+                case EVENT_CALLBACK_TYPE.START_FAILED:
+                    StartFailed?.Invoke();
+                    break;
+            }
+
+            return RESULT.OK;
         }
 
         public void Release()

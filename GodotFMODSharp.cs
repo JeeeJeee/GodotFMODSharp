@@ -1,4 +1,4 @@
-#if TOOLS
+﻿#if TOOLS
 using Godot;
 using GodotFMODSharp.Editor;
 
@@ -50,12 +50,7 @@ public partial class GodotFMODSharp : EditorPlugin
 
 	private void OnFmodExplorerButtonPressed()
 	{
-		_fmodBankExplorer.Visible = !_fmodBankExplorer.Visible;
-		if (_fmodBankExplorer.Visible)
-		{
-			_fmodBankExplorer.RegenerateTree();
-			_fmodBankExplorer.PopupCentered();
-		}
+		_fmodBankExplorer.ToggleVisible();
 	}
 
 	public override void _ExitTree()

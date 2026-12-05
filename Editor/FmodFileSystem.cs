@@ -64,7 +64,7 @@ public sealed partial class FmodGodotFileSystem : IDisposable
     private readonly AutoResetEvent _workEvent = new(false);
 
     private Thread _thread;
-    private readonly CancellationTokenSource _cts = new();
+    private CancellationTokenSource _cts = new();
 
     private readonly object _currentLock = new();
     private AsyncReadRequest _currentRequest;
@@ -75,6 +75,14 @@ public sealed partial class FmodGodotFileSystem : IDisposable
     public void Start()
     {
         if (_thread != null && _thread.IsAlive) { return; }
+
+        // A CancellationTokenSource can only ever be cancelled once, so a Start() after a previous Finish()
+        // needs a fresh one - otherwise the new thread's Run() loop sees an already-cancelled token and exits immediately.
+        if (_cts.IsCancellationRequested)
+        {
+            _cts.Dispose();
+            _cts = new CancellationTokenSource();
+        }
 
         _thread = new Thread(Run)
         {

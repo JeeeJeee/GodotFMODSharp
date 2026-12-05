@@ -1,6 +1,6 @@
 [gd_scene load_steps=15 format=3 uid="uid://nr38urn226al"]
 
-[ext_resource type="Script" uid="uid://ccf4gcyl837kt" path="res://addons/GDSharpFmod/UI/FmodBankExplorer.cs" id="1_eq4tp"]
+[ext_resource type="Script" uid="uid://ccf4gcyl837kt" path="res://addons/GodotFMODSharp/UI/FmodBankExplorer.cs" id="1_eq4tp"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_wrr0m"]
 bg_color = Color(0, 0, 0, 0.247059)
@@ -76,14 +76,15 @@ keycode = 4194305
 [sub_resource type="Shortcut" id="Shortcut_rarey"]
 events = [SubResource("InputEventKey_w47tf")]
 
-[node name="FmodBankExplorer" type="Window" node_paths=PackedStringArray("_closeButton", "_refreshBanksButton", "_tree", "_guidLabel", "_pathLabel", "_pathBg", "_copyGuidButton", "_copyPathButton", "_eventPlayControls", "_playButton", "_stopButton")]
+[node name="FmodBankExplorer" type="Window" node_paths=PackedStringArray("_closeButton", "_refreshBanksButton", "_tree", "_treeSearchBar", "_guidLabel", "_pathLabel", "_pathBg", "_copyGuidButton", "_copyPathButton", "_eventPlayControls", "_playButton", "_stopButton")]
 title = "Fmod banks explorer"
 initial_position = 2
 size = Vector2i(1280, 673)
 script = ExtResource("1_eq4tp")
 _closeButton = NodePath("WindowMargin/VBoxContainer/MarginContainer/HBoxContainer/MarginContainer/CloseButton")
 _refreshBanksButton = NodePath("WindowMargin/VBoxContainer/TopPanel/HBoxContainer/RefreshBanksButton")
-_tree = NodePath("WindowMargin/VBoxContainer/BaseColorPanel/MarginContainer/HSplitContainer/Tree")
+_tree = NodePath("WindowMargin/VBoxContainer/BaseColorPanel/MarginContainer/HSplitContainer/VBoxContainer/Tree")
+_treeSearchBar = NodePath("WindowMargin/VBoxContainer/BaseColorPanel/MarginContainer/HSplitContainer/VBoxContainer/MarginContainer/TreeSearchBar")
 _guidLabel = NodePath("WindowMargin/VBoxContainer/BaseColorPanel/MarginContainer/HSplitContainer/MarginContainer/RightPanelContent/PathsBG/MarginContainer/PathContainer/ValueContainer/GuidLabel")
 _pathLabel = NodePath("WindowMargin/VBoxContainer/BaseColorPanel/MarginContainer/HSplitContainer/MarginContainer/RightPanelContent/PathsBG/MarginContainer/PathContainer/ValueContainer/PathLabel")
 _pathBg = NodePath("WindowMargin/VBoxContainer/BaseColorPanel/MarginContainer/HSplitContainer/MarginContainer/RightPanelContent/PathsBG")
@@ -144,11 +145,23 @@ theme_override_constants/margin_bottom = 8
 [node name="HSplitContainer" type="HSplitContainer" parent="WindowMargin/VBoxContainer/BaseColorPanel/MarginContainer"]
 layout_mode = 2
 
-[node name="Tree" type="Tree" parent="WindowMargin/VBoxContainer/BaseColorPanel/MarginContainer/HSplitContainer"]
+[node name="VBoxContainer" type="VBoxContainer" parent="WindowMargin/VBoxContainer/BaseColorPanel/MarginContainer/HSplitContainer"]
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_stretch_ratio = 0.55
+
+[node name="MarginContainer" type="MarginContainer" parent="WindowMargin/VBoxContainer/BaseColorPanel/MarginContainer/HSplitContainer/VBoxContainer"]
+layout_mode = 2
+theme_override_constants/margin_bottom = 5
+
+[node name="TreeSearchBar" type="LineEdit" parent="WindowMargin/VBoxContainer/BaseColorPanel/MarginContainer/HSplitContainer/VBoxContainer/MarginContainer"]
+layout_mode = 2
+placeholder_text = "Search..."
+clear_button_enabled = true
+
+[node name="Tree" type="Tree" parent="WindowMargin/VBoxContainer/BaseColorPanel/MarginContainer/HSplitContainer/VBoxContainer"]
+layout_mode = 2
 size_flags_vertical = 3
-size_flags_stretch_ratio = 0.54
 theme_override_styles/panel = SubResource("StyleBoxEmpty_2pbsy")
 hide_root = true
 

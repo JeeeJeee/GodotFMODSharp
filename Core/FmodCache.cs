@@ -33,4 +33,9 @@ public static class FmodCache
         string bankName = Path.GetFileNameWithoutExtension(path);
         _loadedBanks.TryAdd(bankName, bank);
     }
+
+    public static void Clear()
+    {
+        _loadedBanks.Clear();
+    }
 }

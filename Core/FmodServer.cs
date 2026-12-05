@@ -13,10 +13,15 @@ namespace GodotFMODSharp;
 /// Serves as the main way to interact with Fmods API
 /// </summary>
 [Tool]
-public partial class FmodServer : Node
+public partial class FmodServer : Node, ISerializationListener
 {
     private FMOD.System _fmodSystem;
     private FMOD.Studio.System _fmodStudioSystem;
+
+    // FMOD.System/FMOD.Studio.System are plain structs, but they're from a third-party (non-Godot) library, and
+    // Godot's hot-reload snapshot only reliably round-trips types it recognizes as a Variant.
+    private long _fmodSystemHandle;
+    private long _fmodStudioSystemHandle;
 
     public static FmodStudioSystem FmodStudioSystem;
     public static FmodSystem FmodSystem;
@@ -25,9 +30,20 @@ public partial class FmodServer : Node
     public static readonly int MaxListenerCount = 1;
         
     private static List<EventInstance> _runningEventInstances = new();
-    
+
+    // Kept alive for the lifetime of this node: FMOD only holds the raw unmanaged function pointers, so if these
+    // delegates aren't rooted somewhere they're eligible for GC as soon as SetFmodFileSystem() returns, and FMOD
+    // calling back into a collected delegate crashes the process ("callback was made on a garbage collected delegate").
+    private FILE_OPEN_CALLBACK _fileOpenCallback;
+    private FILE_CLOSE_CALLBACK _fileCloseCallback;
+    private FILE_ASYNCREAD_CALLBACK _fileAsyncReadCallback;
+    private FILE_ASYNCCANCEL_CALLBACK _fileAsyncCancelCallback;
+
     public override void _Ready()
     {
+        // FMOD only starts queued sounds and applies parameters on Update(), so keep updating while the tree is paused
+        ProcessMode = ProcessModeEnum.Always;
+
         // Load the FMOD dlls for editor play manually. This way we don't have to clutter up the project root directory with dlls.
         // An exported game will instead have the fmod dlls exported directly next to the executable
         if (OS.HasFeature("editor") || OS.HasFeature("editor_runtime") || OS.HasFeature("editor_hint"))
@@ -74,13 +90,8 @@ public partial class FmodServer : Node
                 
         // Fmod in its own documentation states that the master banks should be loaded at the start and usually are never unloaded
         LoadMasterBanks();
-#if TOOLS
-        if (Engine.IsEditorHint())
-        {
-            // Just load every .bank file we can find in the project folder so the FmodExplorer works correctly.
-            LoadAllBanksInProject();   
-        }
-#endif
+        // Load the other banks in the banks folder too, in the editor (for the FmodExplorer) and at runtime.
+        LoadAllBanksInProject();
         
         // Listeners aren't needed in the editor
         FmodStudioSystem.SetNumListeners(MaxListenerCount);
@@ -93,26 +104,78 @@ public partial class FmodServer : Node
     /// </summary>
     private void SetFmodFileSystem()
     {
-        FILE_OPEN_CALLBACK fileOpenCallback = FmodGodotFileSystem.Instance.FmodFileOpenCallback;
-        FILE_CLOSE_CALLBACK closeCallback = FmodGodotFileSystem.Instance.FmodFileCloseCallback;
-        FILE_ASYNCREAD_CALLBACK syncRead = FmodGodotFileSystem.Instance.FmodAsyncReadCallback;
-        FILE_ASYNCCANCEL_CALLBACK syncCancel = FmodGodotFileSystem.Instance.FmodAsyncCancelCallback;
-        _fmodSystem.setFileSystem(fileOpenCallback, closeCallback, null, null, syncRead, syncCancel, -1);
+        _fileOpenCallback = FmodGodotFileSystem.Instance.FmodFileOpenCallback;
+        _fileCloseCallback = FmodGodotFileSystem.Instance.FmodFileCloseCallback;
+        _fileAsyncReadCallback = FmodGodotFileSystem.Instance.FmodAsyncReadCallback;
+        _fileAsyncCancelCallback = FmodGodotFileSystem.Instance.FmodAsyncCancelCallback;
+        _fmodSystem.setFileSystem(_fileOpenCallback, _fileCloseCallback, null, null, _fileAsyncReadCallback, _fileAsyncCancelCallback, -1);
     }
 
-#if TOOLS
-    /// <summary>
-    /// Loads every bank in the project directory. EXCEPT the master banks since those are already loaded
-    /// </summary>
-    private void LoadAllBanksInProject()
+    public void OnBeforeSerialize()
     {
+        foreach(var b in FmodStudioSystem.GetBanks())
+        {
+            b.Unload();
+        }
+        
+        FmodGodotFileSystem.Instance.Finish();
+        _fileOpenCallback = null;
+        _fileCloseCallback = null;
+        _fileAsyncReadCallback = null;
+        _fileAsyncCancelCallback = null;
+
+        _fmodSystemHandle = _fmodSystem.handle.ToInt64();
+        _fmodStudioSystemHandle = _fmodStudioSystem.handle.ToInt64();
+    }
+    
+    public void OnAfterDeserialize()
+    {
+        _fmodSystem.handle = new IntPtr(_fmodSystemHandle);
+        _fmodStudioSystem.handle = new IntPtr(_fmodStudioSystemHandle);
+
+        FmodGodotFileSystem.Instance.Start();
+        SetFmodFileSystem();
+
+        FmodStudioSystem = new FmodStudioSystem(ref _fmodStudioSystem);
+        FmodSystem = FmodStudioSystem.GetCoreSystem();
+
+        LoadMasterBanks();
+        LoadAllBanksInProject();
+    }
+
+    /// <summary>
+    /// Loads every non-master bank in the banks folder. Only that folder, so a second export elsewhere in the
+    /// project can't shadow it (banks are cached by file name and FMOD rejects duplicate bank GUIDs).
+    /// </summary>
+    private static void LoadAllBanksInProject()
+    {
+        string banksPath = (string)ProjectSettings.GetSetting(FmodPluginSettings.BanksPath.propertyPath);
+        if (string.IsNullOrEmpty(banksPath)) { return; }
+
         // Filter out "Master" banks. Might be an issue if users name their banks something with "Master" in the name.
-        FmodEditorHelpers.GetAllFilesAtPath("res://", ".bank")
-            .Where(x => !x.Contains("Master"))
+        FmodEditorHelpers.GetAllFilesAtPath(banksPath, ".bank", false)
+            .Where(x => !x.GetFile().Contains("Master"))
             .ToList()
             .ForEach(x => LoadBankAtPath(x));
     }
-#endif
+
+    /// <summary>
+    /// Unloads every bank and loads them again from disk, re-reading the banks path setting.
+    /// Stops any event playing from those banks.
+    /// </summary>
+    public static void ReloadAllBanks()
+    {
+        foreach (Bank bank in FmodStudioSystem.GetBanks())
+        {
+            bank.Unload();
+        }
+        FmodCache.Clear();
+        GodotFmod.ClearEventCache();
+        FmodStudioSystem.FlushCommands();
+
+        LoadMasterBanks();
+        LoadAllBanksInProject();
+    }
 
     public override void _Process(double delta)
     {
@@ -126,7 +189,7 @@ public partial class FmodServer : Node
         }
     }
 
-    private void LoadMasterBanks()
+    private static void LoadMasterBanks()
     {
         string banksPath = (string)ProjectSettings.GetSetting(FmodPluginSettings.BanksPath.propertyPath);
         if (string.IsNullOrEmpty(banksPath))
@@ -135,7 +198,14 @@ public partial class FmodServer : Node
             return;
         }
 
-        string [] masterBanks = DirAccess.Open(banksPath).GetFiles().Where(x =>
+        DirAccess banksDir = DirAccess.Open(banksPath);
+        if (banksDir == null)
+        {
+            GD.PrintErr("FMOD: Banks path doesn't exist: " + banksPath);
+            return;
+        }
+
+        string [] masterBanks = banksDir.GetFiles().Where(x =>
         {
             if(x.EndsWith(".bank") && x.Contains("Master")) { return true; }
             return false;
