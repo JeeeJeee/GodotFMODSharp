@@ -5,7 +5,7 @@ _The editor UI was taken from the [fmod-gdextension by Utopia-Rise](https://gith
 ## Version
 
 ---
-Tested with Fmod 2.03.09 and Godot 4.4
+Tested with Fmod 2.03.09 and Godot 4.4 & 4.7
 
 ---
 ## Installation
